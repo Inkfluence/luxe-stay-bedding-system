@@ -15,7 +15,7 @@ const actions = ['Start washing','Start drying','Mark dried'];
 const statusIcons = ['layers','washer','wind','check'];
 const pages = {dashboard:'Dashboard',active:'Active laundry',register:'Register bedding',history:'Laundry history',returns:'Return tasks',plan:'Project plan',checklist:'Implementation checklist'};
 const phases = [
-  ['Foundation',['Create React + TypeScript and ASP.NET Core Web API projects','Set up SQL Server and configure EF Core migrations','Create the six core tables and seed test properties','Configure authentication and define staff and admin permissions']],
+  ['Foundation',['Create React + TypeScript and ASP.NET Core Web API projects','Set up SQL Server and configure EF Core migrations','Create the six core tables','Configure authentication and define staff and admin permissions']],
   ['Registration and images',['Create the properties and bedding registration endpoints','Build and validate the mobile bedding form','Set up a private Azure Blob container and upload validation','Save image metadata and handle broken or retried uploads']],
   ['Laundry workflow',['Implement the three allowed status transitions and audit entries','Build active list filters and dashboard counts','Add completed history with completion dates and image access','Create a return task when drying finishes and record when bedding reaches the unit']],
   ['Verification and rollout',['Test registration, uploads, invalid transitions and concurrent updates','Verify a completed item disappears from active and persists in history','Test at phone widths with a small set of pilot properties','Deploy the API, apply database migrations and verify backups','Verify repeated drying updates create only one return task and that return completion persists']]
@@ -45,22 +45,23 @@ const api = [
 ];
 const main = document.querySelector('#main');
 const safe = value => String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[c]);
-const request = indexedDB.open('laundry-workspace',1);
+const request = indexedDB.open('laundry-workspace',2);
 const database = new Promise((resolve,reject)=>{
-  request.onupgradeneeded = ()=>{
+  request.onupgradeneeded = event=>{
     const db = request.result;
-    const items = db.createObjectStore('items',{keyPath:'id'});
-    const now = Date.now();
-    [
-      ['Frankton Demo','Queen sheet set',2,'Collected after checkout',0],
-      ['Hallenstein Demo','Pillowcases',6,'White standard pillowcases',0],
-      ['Lakeview Demo','King duvet cover',1,'Wash separately',1],
-      ['Remarkables Demo','Bath towels',4,'White cotton towels',2],
-      ['Frankton Demo','Fitted sheets',3,'Folded and ready for dispatch',3]
-    ].forEach(([property,type,quantity,description,status],i)=>items.add({id:'sample-'+i,property,type,quantity,description,status,createdAt:now-i*3600000,completedAt:status===3?now:null,photos:[]}));
-    db.createObjectStore('tasks',{keyPath:'id'});
+    if(event.oldVersion===0){
+      db.createObjectStore('items',{keyPath:'id'});
+      db.createObjectStore('tasks',{keyPath:'id'});
+    }else if(event.oldVersion===1){
+      const items = request.transaction.objectStore('items');
+      for(let i=0;i<5;i++)items.delete('sample-'+i);
+    }
   };
-  request.onsuccess=()=>resolve(request.result);
+  request.onsuccess=()=>{
+    const db = request.result;
+    db.onversionchange=()=>db.close();
+    resolve(db);
+  };
   request.onerror=()=>reject(request.error);
 });
 async function operation(store,mode,fn){
@@ -85,7 +86,7 @@ function photo(blob){
 function table(items,history){
   if(!items.length) return '<p class="empty">No '+(history?'completed records':'active records')+' match this view.</p>';
   return '<div class="table-wrap responsive"><table><thead><tr><th>Bedding</th><th>Property</th><th>Status</th><th>'+(history?'Completed on':'Next action')+'</th></tr></thead><tbody>'+items.map(item=>
-    '<tr><td><div class="item"><div><strong>'+safe(item.type)+'</strong><small>'+item.quantity+' × · '+safe(item.description)+'</small><div class="photos">'+item.photos.map(photo).join('')+'</div></div></div></td><td>'+safe(item.property)+(item.id.startsWith('sample-')?' <small>Sample record</small>':'')+'</td><td><span class="badge s'+item.status+'">'+labels[item.status]+'</span></td><td>'+(history?format(item.completedAt):'<button class="btn" data-advance="'+item.id+'" data-status="'+item.status+'">'+actions[item.status]+'</button>')+'</td></tr>'
+    '<tr><td><div class="item"><div><strong>'+safe(item.type)+'</strong><small>'+item.quantity+' × · '+safe(item.description)+'</small><div class="photos">'+item.photos.map(photo).join('')+'</div></div></div></td><td>'+safe(item.property)+'</td><td><span class="badge s'+item.status+'">'+labels[item.status]+'</span></td><td>'+(history?format(item.completedAt):'<button class="btn" data-advance="'+item.id+'" data-status="'+item.status+'">'+actions[item.status]+'</button>')+'</td></tr>'
   ).join('')+'</tbody></table></div>';
 }
 function dashboard(items){
@@ -120,7 +121,7 @@ function list(items,history,status){
 }
 function registration(){
   return heading('Register bedding','Record what was collected and where it came from.')+
-    '<section class="panel"><form class="form-fields" id="registration"><div class="grid"><label class="field">Property<input name="property" maxlength="100" required placeholder="e.g. 37B Hallenstein"></label><label class="field">Bedding type<input name="type" maxlength="100" required placeholder="e.g. Queen sheet set"></label></div><label class="field">Quantity<input name="quantity" type="number" min="1" max="9999" value="1" required></label><label class="field">Description<textarea name="description" maxlength="1000" rows="4" placeholder="Condition, colour or washing instructions" required></textarea></label><label class="field">Bedding photos<input name="photos" type="file" accept="image/jpeg,image/png,image/webp" multiple><span class="hint">Optional. Up to 5 JPG, PNG or WebP files, 8 MB each.</span></label><button class="btn primary">Save bedding</button></form></section>';
+    '<section class="panel"><form class="form-fields" id="registration"><div class="grid"><label class="field">Property<input name="property" maxlength="100" required></label><label class="field">Bedding type<input name="type" maxlength="100" required></label></div><label class="field">Quantity<input name="quantity" type="number" min="1" max="9999" value="1" required></label><label class="field">Description<textarea name="description" maxlength="1000" rows="4" placeholder="Condition, colour or washing instructions" required></textarea></label><label class="field">Bedding photos<input name="photos" type="file" accept="image/jpeg,image/png,image/webp" multiple><span class="hint">Optional. Up to 5 JPG, PNG or WebP files, 8 MB each.</span></label><button class="btn primary">Save bedding</button></form></section>';
 }
 const escapeRows = rows => rows.map(row=>'<tr>'+row.map((v,i)=>'<td>'+(i===1?'<code>'+safe(v)+'</code>':safe(v))+'</td>').join('')+'</tr>').join('');
 function plan(){
