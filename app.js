@@ -13,7 +13,7 @@ document.querySelectorAll('[data-icon]').forEach(el=>el.innerHTML=icon(el.datase
 const labels = ['Waiting for washing','Washing','Drying','Completed'];
 const actions = ['Start washing','Start drying','Mark dried'];
 const statusIcons = ['layers','washer','wind','check'];
-const pages = {dashboard:'Dashboard',active:'Active laundry',register:'Register bedding',history:'Laundry history',returns:'Return tasks',plan:'Project plan',checklist:'Implementation checklist'};
+const pages = {dashboard:'Dashboard',active:'Active laundry',register:'Register bedding',manage:'Manage records',history:'Laundry history',returns:'Return tasks',plan:'Project plan',checklist:'Implementation checklist'};
 const phases = [
   ['Foundation',['Create React + TypeScript and ASP.NET Core Web API projects','Set up SQL Server and configure EF Core migrations','Create the six core tables','Configure authentication and define staff and admin permissions']],
   ['Registration and images',['Create the properties and bedding registration endpoints','Build and validate the mobile bedding form','Set up a private Azure Blob container and upload validation','Save image metadata and handle broken or retried uploads']],
@@ -120,9 +120,34 @@ function list(items,history,status){
     '<section class="panel"><div class="filters"><input id="search" type="search" aria-label="Search laundry" placeholder="Search property, bedding or description">'+
     (history?'':'<select id="status" aria-label="Filter by status"><option value="">All active statuses</option>'+labels.slice(0,3).map((label,i)=>'<option value="'+i+'" '+(String(i)===status?'selected':'')+'>'+label+'</option>').join('')+'</select>')+'</div><div id="results"></div></section>';
 }
-function registration(){
-  return heading('Register bedding','Record what was collected and where it came from.')+
-    '<section class="panel"><form class="form-fields" id="registration"><div class="grid"><label class="field">Property<input name="property" maxlength="100" required></label><label class="field">Bedding type<input name="type" maxlength="100" required></label></div><label class="field">Quantity<input name="quantity" type="number" min="1" max="9999" value="1" required></label><label class="field">Description<textarea name="description" maxlength="1000" rows="4" placeholder="Condition, colour or washing instructions" required></textarea></label><label class="field">Bedding photos<input name="photos" type="file" accept="image/jpeg,image/png,image/webp" multiple><span class="hint">Optional. Up to 5 JPG, PNG or WebP files, 8 MB each.</span></label><button class="btn primary">Save bedding</button></form></section>';
+function beddingForm(item){
+  const title=item?'Edit bedding':'Register bedding';
+  const value=key=>safe(item?.[key]??'');
+  return heading(title,item?'Update the details for this bedding record.':'Record what was collected and where it came from.',
+    item?'<a class="btn" href="#manage">Back to records</a>':'')+
+    '<section class="panel"><form class="form-fields" id="registration" data-edit="'+value('id')+'">'+
+    '<div class="grid"><label class="field">Property<input name="property" maxlength="100" required value="'+value('property')+'"></label>'+
+    '<label class="field">Bedding type<input name="type" maxlength="100" required value="'+value('type')+'"></label></div>'+
+    '<label class="field">Quantity<input name="quantity" type="number" min="1" max="9999" value="'+(item?.quantity??1)+'" required></label>'+
+    '<label class="field">Description<textarea name="description" maxlength="1000" rows="4" required>'+value('description')+'</textarea></label>'+
+    (item?.photos.length?'<div>Current photos<div class="photos">'+item.photos.map(photo).join('')+'</div></div>'+
+      '<label><input name="replacePhotos" type="checkbox"> Replace or remove all current photos</label>':'')+
+    '<label class="field">Bedding photos<input name="photos" type="file" accept="image/jpeg,image/png,image/webp" multiple>'+
+    '<span class="hint">Optional. Up to 5 JPG, PNG or WebP photos per record, 8 MB each.</span></label>'+
+    '<button class="btn primary">'+(item?'Save changes':'Save bedding')+'</button></form></section>';
+}
+function manageRecords(items,id){
+  const item=items.find(row=>row.id===id);
+  if(item)return beddingForm(item);
+
+  return heading('Manage records','Edit or delete active and completed bedding records.',register)+
+    '<section class="panel">'+(items.length?
+      '<div class="table-wrap responsive"><table><thead><tr><th>Bedding</th><th>Property</th><th>Status</th><th>Actions</th></tr></thead><tbody>'+
+      items.map(row=>'<tr><td><strong>'+safe(row.type)+'</strong><small>'+row.quantity+' × · '+safe(row.description)+'</small></td>'+
+      '<td>'+safe(row.property)+'</td><td><span class="badge s'+row.status+'">'+labels[row.status]+'</span></td>'+
+      '<td><div class="record-actions"><a class="btn" href="#manage/'+encodeURIComponent(row.id)+'">Edit</a>'+
+      '<button class="btn" data-delete="'+safe(row.id)+'" data-label="'+safe(row.type+' at '+row.property)+'">Delete</button></div></td></tr>').join('')+
+      '</tbody></table></div>':'<p class="empty">No bedding records yet.</p>')+'</section>';
 }
 const escapeRows = rows => rows.map(row=>'<tr>'+row.map((v,i)=>'<td>'+(i===1?'<code>'+safe(v)+'</code>':safe(v))+'</td>').join('')+'</tr>').join('');
 function plan(){
@@ -150,7 +175,7 @@ async function render(){
   const version = ++renderVersion;
   const [key,status] = location.hash.slice(1).split('/');
   const page=Object.hasOwn(pages,key)?key:'dashboard';
-  const data=page==='checklist'?await all('tasks'):['dashboard','active','history','returns'].includes(page)?await all('items'):[];
+  const data=page==='checklist'?await all('tasks'):['dashboard','active','history','returns','manage'].includes(page)?await all('items'):[];
   if(version!==renderVersion)return;
   urls.forEach(URL.revokeObjectURL); urls=[];
   const items=page==='checklist'?[]:data.sort((a,b)=>(page==='history'?b.completedAt-a.completedAt:b.createdAt-a.createdAt));
@@ -158,7 +183,8 @@ async function render(){
   document.querySelectorAll('[data-nav]').forEach(el=>el.dataset.nav===page?el.setAttribute('aria-current','page'):el.removeAttribute('aria-current'));
   if(page==='dashboard')main.innerHTML=dashboard(items);
   if(page==='returns')main.innerHTML=returnTasks(items);
-  if(page==='register')main.innerHTML=registration();
+  if(page==='register')main.innerHTML=beddingForm();
+  if(page==='manage')main.innerHTML=manageRecords(items,status);
   if(page==='plan')main.innerHTML=plan();
   if(page==='checklist')main.innerHTML=checklist(data);
   if(page==='active'||page==='history'){
@@ -204,12 +230,45 @@ main.addEventListener('submit',async e=>{
   }
   const button=form.querySelector('button');button.disabled=true;
   try{
-    await put('items',{id:crypto.randomUUID(),property,type,description,quantity:Number(data.get('quantity')),photos,status:0,createdAt:Date.now(),completedAt:null});
-    notify('Bedding registered.');location.hash='active';
+    const id=form.dataset.edit;
+    const details={property,type,description,quantity:Number(data.get('quantity'))};
+    if(id){
+      let error;
+      await operation('items','readwrite',store=>{
+        const read=store.get(id);
+        read.onsuccess=()=>{
+          const item=read.result;
+          if(!item){error='This record was deleted.';return;}
+          const nextPhotos=data.has('replacePhotos')?photos:[...item.photos,...photos];
+          if(nextPhotos.length>5){error='Keep up to five photos per record.';return;}
+          store.put({...item,...details,photos:nextPhotos});
+        };
+        return read;
+      });
+      if(error){notify(error);return;}
+      notify('Bedding record updated.');
+      location.hash='manage';
+    }else{
+      await put('items',{id:crypto.randomUUID(),...details,photos,status:0,createdAt:Date.now(),completedAt:null});
+      notify('Bedding registered.');
+      location.hash='active';
+    }
   }catch{notify('Could not save the bedding. Try again or choose smaller photos.');}
   finally{button.disabled=false;}
 });
 main.addEventListener('click',async e=>{
+  const deleteButton=e.target.closest('[data-delete]');
+  if(deleteButton){
+    if(!window.confirm('Delete '+deleteButton.dataset.label+'? This permanently removes the bedding record, its photos and any linked return task.'))return;
+    deleteButton.disabled=true;
+    try{
+      await operation('items','readwrite',store=>store.delete(deleteButton.dataset.delete));
+      await render();
+      notify('Bedding record deleted.');
+    }catch{notify('Could not delete the bedding record. Try again.');}
+    finally{deleteButton.disabled=false;}
+    return;
+  }
   const returnButton=e.target.closest('[data-return]');
   if(returnButton){
     returnButton.disabled=true;
