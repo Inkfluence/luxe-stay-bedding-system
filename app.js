@@ -45,22 +45,23 @@ const api = [
 ];
 const main = document.querySelector('#main');
 const safe = value => String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[c]);
-const request = indexedDB.open('laundry-workspace',2);
+const request = indexedDB.open('laundry-workspace');
 const database = new Promise((resolve,reject)=>{
-  request.onupgradeneeded = event=>{
+  request.onupgradeneeded = ()=>{
     const db = request.result;
-    if(event.oldVersion===0){
-      db.createObjectStore('items',{keyPath:'id'});
-      db.createObjectStore('tasks',{keyPath:'id'});
-    }else if(event.oldVersion===1){
-      const items = request.transaction.objectStore('items');
-      for(let i=0;i<5;i++)items.delete('sample-'+i);
-    }
+    db.createObjectStore('items',{keyPath:'id'});
+    db.createObjectStore('tasks',{keyPath:'id'});
   };
   request.onsuccess=()=>{
     const db = request.result;
     db.onversionchange=()=>db.close();
-    resolve(db);
+
+    // Remove only the five built-in demo records before rendering the app.
+    const cleanup = db.transaction('items','readwrite');
+    const items = cleanup.objectStore('items');
+    for(let i=0;i<5;i++)items.delete('sample-'+i);
+    cleanup.oncomplete=()=>resolve(db);
+    cleanup.onabort=()=>reject(cleanup.error || new Error('Could not remove sample records'));
   };
   request.onerror=()=>reject(request.error);
 });
